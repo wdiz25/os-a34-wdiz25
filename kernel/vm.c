@@ -325,6 +325,21 @@ vmprint(pagetable_t pt)
   vmprint_table(pt, 2, 0);
 }
 
+// Count the page-table pages in pt, including pt itself.
+// Same walk as freewalk(): a valid PTE with none of R/W/X set
+// points to another page-table page.
+uint64
+vmcountpt(pagetable_t pt)
+{
+  uint64 n = 1; // this page
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+    if ((pte & PTE_V) && (pte & (PTE_R | PTE_W | PTE_X)) == 0)
+      n += vmcountpt((pagetable_t)PTE2PA(pte));
+  }
+  return n;
+}
+
 // Free user memory pages,
 // then free page-table pages.
 void

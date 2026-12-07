@@ -80,3 +80,19 @@ kalloc(void)
     memset((char *)r, 5, PGSIZE); // fill with junk
   return (void *)r;
 }
+
+// Count the free physical pages by walking the free list.
+// Hold kmem.lock so kalloc()/kfree() on other CPUs can't
+// change the list while we follow its next pointers.
+uint64
+kfreepages(void)
+{
+  struct run *r;
+  uint64 n = 0;
+
+  acquire(&kmem.lock);
+  for (r = kmem.freelist; r; r = r->next)
+    n++;
+  release(&kmem.lock);
+  return n;
+}
