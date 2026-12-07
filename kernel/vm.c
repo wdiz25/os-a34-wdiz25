@@ -279,6 +279,52 @@ freewalk(pagetable_t pagetable)
   kfree((void *)pagetable);
 }
 
+// Print one page-table page, then (depth first) the tables below it.
+// level is 2 for the root table, 1 for the middle, 0 for the last.
+// base is the first virtual address that this table covers.
+static void
+vmprint_table(pagetable_t pt, int level, uint64 base)
+{
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+    if ((pte & PTE_V) == 0)
+      continue;
+
+    // each entry at this level covers 2^PXSHIFT(level) bytes.
+    uint64 va = base + ((uint64)i << PXSHIFT(level));
+    if (va >= MAXVA - 2 * PGSIZE)
+      break; // trapframe and trampoline: don't print.
+
+    // one "| " per level of depth: root entries get 1, leaves get 3.
+    for (int d = 2; d >= level; d--)
+      printk("| ");
+    // %p prints 0x plus 16 zero-padded hex digits (same as 0x%016lx).
+    printk("%d va=%p pte=%p pa=%p", i, (void *)va, (void *)pte,
+           (void *)PTE2PA(pte));
+
+    if (pte & (PTE_R | PTE_W | PTE_X)) {
+      // leaf: show the RWXU flags.
+      printk(" %c%c%c%c\n",
+             (pte & PTE_R) ? 'R' : '-',
+             (pte & PTE_W) ? 'W' : '-',
+             (pte & PTE_X) ? 'X' : '-',
+             (pte & PTE_U) ? 'U' : '-');
+    } else {
+      // points to a lower-level table: print it, then descend.
+      printk("\n");
+      vmprint_table((pagetable_t)PTE2PA(pte), level - 1, va);
+    }
+  }
+}
+
+// Print a process's page table (see Part 1a of the assignment).
+void
+vmprint(pagetable_t pt)
+{
+  printk("root %p\n", (void *)pt);
+  vmprint_table(pt, 2, 0);
+}
+
 // Free user memory pages,
 // then free page-table pages.
 void
