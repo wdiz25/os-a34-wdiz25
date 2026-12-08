@@ -59,6 +59,7 @@ CC = $(TOOLPREFIX)gcc
 LD = $(TOOLPREFIX)ld
 OBJCOPY = $(TOOLPREFIX)objcopy
 OBJDUMP = $(TOOLPREFIX)objdump
+AR = $(TOOLPREFIX)ar
 
 # Deterministic builds.
 DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
@@ -103,8 +104,13 @@ tags: $(OBJS)
 
 ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
 
-_%: %.o $(ULIB) $U/user.ld
-	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
+# The user-level thread library (uthread.c + uthread_switch.S) as an
+# archive. Unlike the .o files in ULIB, the linker only copies it into
+# programs that call thread_* or mutex_*, so other programs are unchanged.
+UTHREADLIB = $U/libuthread.a
+
+_%: %.o $(ULIB) $(UTHREADLIB) $U/user.ld
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB) $(UTHREADLIB)
 	$(OBJDUMP) -S $@ > $*.asm
 	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
 
@@ -120,16 +126,13 @@ $U/_forktest: $U/forktest.o $(ULIB)
 	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o $U/_forktest $U/forktest.o $U/ulib.o $U/usys.o
 	$(OBJDUMP) -S $U/_forktest > $U/forktest.asm
 
-# the user-level thread library: uthread.c + its assembly context switch.
-UTHREAD = $U/uthread.o $U/uthread_switch.o
-
 $U/uthread_switch.o : $U/uthread_switch.S
 	$(CC) $(CFLAGS) -c -o $U/uthread_switch.o $U/uthread_switch.S
 
-# a program that uses threads links in $(UTHREAD) as well.
-$U/_uthreadtest: $U/uthreadtest.o $(UTHREAD) $(ULIB) $U/user.ld
-	$(LD) $(LDFLAGS) -T $U/user.ld -o $U/_uthreadtest $U/uthreadtest.o $(UTHREAD) $(ULIB)
-	$(OBJDUMP) -S $U/_uthreadtest > $U/uthreadtest.asm
+# rebuild the archive from scratch so it never holds stale members.
+$(UTHREADLIB): $U/uthread.o $U/uthread_switch.o
+	rm -f $@
+	$(AR) rcs $@ $^
 
 mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 	gcc -Wno-unknown-attributes -I. -o mkfs/mkfs mkfs/mkfs.c
@@ -176,6 +179,7 @@ clean:
 	$K/kernel fs.img \
 	mkfs/mkfs .gdbinit \
         $U/usys.S \
+	$(UTHREADLIB) \
 	$(UPROGS)
 
 # try to generate a unique GDB port
